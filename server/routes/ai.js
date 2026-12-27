@@ -215,4 +215,52 @@ QUESTION: ${question}`,
     }
 });
 
+router.post("/flashcards", async (req, res) => {
+    try {
+        const doc = await Document.findOne({ _id: req.body?.docId, userId: req.userId });
+        if (!doc?.extractedText) return res.status(404).json({ error: "No text found for this file" });
+
+        const response = await ai.models.generateContent({
+            model: "gemini-3.5-flash-lite",
+            contents: `Make 10 exam revision flashcards in simple English from these notes.
+front is a short question, back is a short answer. Do not ask about [DIAGRAM n] markers.
+
+${doc.extractedText}`,
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: { front: { type: "STRING" }, back: { type: "STRING" } },
+                        required: ["front", "back"],
+                    },
+                },
+            },
+        });
+        res.json(JSON.parse(response.text));
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not create flashcards" });
+    }
+});
+
+router.get("/quiz-history", async (req, res) => {
+    try {
+        const history = await Quiz.find({
+            userId: req.userId,
+            subjectId: req.query.subjectId,
+            attemptedAt: { $ne: null },
+        })
+            .select("unit score total attemptedAt docId")
+            .populate("docId", "title")
+            .sort({ attemptedAt: -1 })
+            .limit(20);
+        res.json(history);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not load quiz history" });
+    }
+});
+
 export default router;

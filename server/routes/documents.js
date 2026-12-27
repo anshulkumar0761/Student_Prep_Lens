@@ -1,18 +1,15 @@
 import express from "express";
 import multer from "multer";
-import fs from "fs";
-import path from "path";
 import { randomUUID } from "crypto";
 import { GoogleGenAI } from "@google/genai";
 import auth from "../middleware/auth.js";
 import Subject from "../models/Subject.js";
 import Document from "../models/Document.js";
+import { saveFile, sendFile, deleteFile } from "../storage.js";
 
 const router = express.Router({ mergeParams: true });
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
-const DIR = path.resolve("uploads");
-fs.mkdirSync(DIR, { recursive: true });
 
 const PROMPT = `Read this PDF.
 handwritten is true if any study content is handwritten (then leave text and diagrams empty).
@@ -55,7 +52,7 @@ router.get("/", async (req, res) => {
 router.get("/:docId/file", async (req, res) => {
     const doc = await Document.findOne({ _id: req.params.docId, subjectId: req.params.subjectId }).catch(() => null);
     if (!doc) return res.status(404).json({ error: "File not found" });
-    res.sendFile(path.join(DIR, doc.fileUrl));
+    sendFile(doc.fileUrl, res);
 });
 
 router.post("/", upload.single("pdf"), async (req, res) => {
@@ -72,7 +69,7 @@ router.post("/", upload.single("pdf"), async (req, res) => {
             unit: req.body.unit || undefined,
             fileUrl,
         });
-        fs.writeFileSync(path.join(DIR, fileUrl), req.file.buffer);
+        await saveFile(fileUrl, req.file.buffer);
 
         const response = await ai.models.generateContent({
             model: "gemini-3.5-flash-lite",
@@ -82,11 +79,10 @@ router.post("/", upload.single("pdf"), async (req, res) => {
             ],
             config: { responseMimeType: "application/json", responseSchema: SCHEMA },
         });
-        console.log("Gemini:", response.text?.slice(0, 500));
         const data = JSON.parse(response.text);
 
         if (data.handwritten) {
-            fs.rmSync(path.join(DIR, fileUrl));
+            await deleteFile(fileUrl);
             await doc.deleteOne();
             return res.status(400).json({ error: "Handwritten files are not allowed" });
         }
@@ -100,15 +96,17 @@ router.post("/", upload.single("pdf"), async (req, res) => {
         res.status(500).json({ error: "Could not process the file" });
     }
 });
+
 router.delete("/:docId", async (req, res) => {
     try {
         const doc = await Document.findOneAndDelete({ _id: req.params.docId, subjectId: req.params.subjectId });
         if (!doc) return res.status(404).json({ error: "File not found" });
-        fs.rmSync(path.join(DIR, doc.fileUrl), { force: true });
+        await deleteFile(doc.fileUrl);
         res.json({ ok: true });
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: "Could not delete the file" });
     }
 });
+
 export default router;

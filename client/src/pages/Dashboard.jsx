@@ -13,6 +13,7 @@ export default function Dashboard() {
     const [subjects, setSubjects] = useState([]);
     const [open, setOpen] = useState(false);
     const [error, setError] = useState("");
+    const [stats, setStats] = useState(null);
 
     useEffect(() => {
         if (!token) return;
@@ -25,6 +26,14 @@ export default function Dashboard() {
             })
             .catch(() => setError("Could not connect to the server"));
     }, [token]);
+
+    useEffect(() => {
+        if (!token) return;
+        fetch(`${API}/stats`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((res) => (res.ok ? res.json() : null))
+            .then(setStats)
+            .catch(() => { });
+    }, [token, subjects.length]);
 
     async function addSubject(e) {
         e.preventDefault();
@@ -58,6 +67,16 @@ export default function Dashboard() {
                     <button onClick={logout} className="border rounded-lg px-3 py-1">Logout</button>
                 </div>
             </nav>
+            {stats && (
+                <div className="grid grid-cols-3 gap-4 text-center">
+                    {[["Subjects", stats.subjects], ["PDFs", stats.pdfs], ["Last Quiz", stats.lastScore]].map(([label, value]) => (
+                        <div key={label} className="border rounded-xl p-4">
+                            <p className="text-2xl font-bold">{value}</p>
+                            <p className="text-sm">{label}</p>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             <button onClick={() => setOpen(true)} className="bg-blue-600 text-white rounded-lg px-4 py-2">
                 + Add Subject
