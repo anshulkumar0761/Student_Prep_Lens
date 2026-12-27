@@ -4,6 +4,7 @@ import auth from "../middleware/auth.js";
 import Document from "../models/Document.js";
 import Quiz from "../models/Quiz.js";
 import PyqAnalysis from "../models/PyqAnalysis.js";
+import ChatMessage from "../models/ChatMessage.js";
 
 const router = express.Router();
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -158,6 +159,59 @@ ${papers.map((p) => `PAPER: ${p.title}\n${p.extractedText}`).join("\n\n")}`,
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: "Could not analyze the papers" });
+    }
+});
+
+router.get("/chat/:docId", async (req, res) => {
+    try {
+        const messages = await ChatMessage.find({ docId: req.params.docId, userId: req.userId }).sort({ createdAt: 1 });
+        res.json(messages);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not load the chat" });
+    }
+});
+
+router.delete("/chat/:docId", async (req, res) => {
+    try {
+        await ChatMessage.deleteMany({ docId: req.params.docId, userId: req.userId });
+        res.json({ ok: true });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not clear the chat" });
+    }
+});
+
+router.post("/chat", async (req, res) => {
+    const question = req.body?.question?.trim();
+    if (!question) return res.status(400).json({ error: "Type a question" });
+    try {
+        const doc = await Document.findOne({ _id: req.body.docId, userId: req.userId });
+        if (!doc?.extractedText) return res.status(404).json({ error: "No text found for this file" });
+
+        const history = await ChatMessage.find({ docId: doc._id, userId: req.userId }).sort({ createdAt: -1 }).limit(6);
+
+        const response = await ai.models.generateContent({
+            model: "gemini-3.5-flash-lite",
+            contents: `Answer the student's question in simple English using ONLY the notes below.
+If the answer is not in the notes, reply exactly: "Not found in your uploaded notes."
+
+NOTES:
+${doc.extractedText}
+
+PREVIOUS CHAT:
+${history.reverse().map((m) => `${m.role}: ${m.content}`).join("\n")}
+
+QUESTION: ${question}`,
+        });
+
+        const base = { userId: req.userId, subjectId: doc.subjectId, docId: doc._id };
+        await ChatMessage.create({ ...base, role: "user", content: question });
+        const answer = await ChatMessage.create({ ...base, role: "assistant", content: response.text });
+        res.json(answer);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not get an answer" });
     }
 });
 

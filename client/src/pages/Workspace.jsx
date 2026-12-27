@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import Summary from "./Summary.jsx";
 import Quiz from "./Quiz.jsx";
 import Pyq from "./Pyq.jsx";
+import Chat from "./Chat.jsx";
 
 export default function Workspace() {
     const { id } = useParams();
@@ -104,6 +105,7 @@ export default function Workspace() {
                     </div>
                     {d.status === "ready" && <Summary docId={d._id} api={api} token={token} />}
                     {d.status === "ready" && <Quiz docId={d._id} token={token} />}
+                    {d.status === "ready" && <Chat docId={d._id} title={d.title} token={token} />}
                 </div>
             ))}
 
