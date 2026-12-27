@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import Summary from "./Summary.jsx";
+import Quiz from "./Quiz.jsx";
 
 export default function Workspace() {
     const { id } = useParams();
@@ -100,6 +101,7 @@ export default function Workspace() {
                         <button onClick={() => remove(d._id)} className="underline text-red-600">Delete</button>
                     </div>
                     {d.status === "ready" && <Summary docId={d._id} api={api} token={token} />}
+                    {d.status === "ready" && <Quiz docId={d._id} token={token} />}
                 </div>
             ))}
 
