@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import Summary from "./Summary.jsx";
 import Quiz from "./Quiz.jsx";
+import Pyq from "./Pyq.jsx";
 
 export default function Workspace() {
     const { id } = useParams();
@@ -90,6 +91,7 @@ export default function Workspace() {
             </form>
 
             <p>{msg}</p>
+            <Pyq subjectId={id} token={token} />
 
             {docs.map((d) => (
                 <div key={d._id} className="border rounded-lg p-3 flex flex-wrap justify-between gap-3">

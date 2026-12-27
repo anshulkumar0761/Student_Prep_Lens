@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import auth from "../middleware/auth.js";
 import Document from "../models/Document.js";
 import Quiz from "../models/Quiz.js";
+import PyqAnalysis from "../models/PyqAnalysis.js";
 
 const router = express.Router();
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -88,6 +89,75 @@ router.post("/quiz/:id/submit", async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: "Could not save the score" });
+    }
+});
+
+router.post("/pyq-analyze", async (req, res) => {
+    try {
+        const mine = { subjectId: req.body?.subjectId, userId: req.userId, status: "ready" };
+        const papers = await Document.find({ ...mine, type: "pyq" });
+        if (!papers.length) return res.status(404).json({ error: "Upload PYQ papers first" });
+        const syllabus = await Document.findOne({ ...mine, type: "syllabus" });
+
+        const response = await ai.models.generateContent({
+            model: "gemini-3.5-flash-lite",
+            contents: `Group the questions from these exam papers by topic. Differently worded repeats belong to the same topic.
+List every question once under its topic. Take year from the paper text or file name ("unknown" if missing).
+marks is 0 if not written. unit is 1-5 based on the syllabus, or 0 if you cannot tell.
+
+SYLLABUS:
+${syllabus?.extractedText ?? "not provided"}
+
+${papers.map((p) => `PAPER: ${p.title}\n${p.extractedText}`).join("\n\n")}`,
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            unit: { type: "INTEGER" },
+                            topic: { type: "STRING" },
+                            asked: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        question: { type: "STRING" },
+                                        year: { type: "STRING" },
+                                        marks: { type: "NUMBER" },
+                                    },
+                                    required: ["question", "year", "marks"],
+                                },
+                            },
+                        },
+                        required: ["unit", "topic", "asked"],
+                    },
+                },
+            },
+        });
+
+        const topicStats = JSON.parse(response.text)
+            .map((t) => ({
+                unit: t.unit,
+                topic: t.topic,
+                count: t.asked.length,
+                years: [...new Set(t.asked.map((a) => a.year))],
+                marksWeight: t.asked.reduce((sum, a) => sum + a.marks, 0),
+                questions: t.asked.map((a) => a.question),
+            }))
+            .sort((a, b) => b.count - a.count || b.marksWeight - a.marksWeight);
+
+        const analysis = await PyqAnalysis.create({
+            userId: req.userId,
+            subjectId: req.body.subjectId,
+            docIds: papers.map((p) => p._id),
+            topicStats,
+        });
+        res.status(201).json(analysis);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Could not analyze the papers" });
     }
 });
 
